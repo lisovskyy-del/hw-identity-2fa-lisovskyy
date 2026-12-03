@@ -1,0 +1,98 @@
+@host = http://localhost:5115
+
+### 0. Реєстрація користувача
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "Password123!",
+  "fullName": "Ivan Franko"
+}
+
+### 1. Вхід БЕЗ 2FA -> одразу accessToken
+# @name loginNo2fa
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "Password123!"
+}
+
+### 1.1 Перевірка GET /api/account/me з accessToken (очікуємо 200 OK)
+GET {{host}}/api/account/me
+Authorization: Bearer {{loginNo2fa.response.body.accessToken}}
+
+### --- НАЛАШТУВАННЯ TOTP (використовуємо наявні cookie-ендпоінти) ---
+### Крок А: Cookie-логін
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "Password123!"
+}
+
+### Крок Б: Отримати sharedKey / authenticatorUri
+GET {{host}}/account/2fa/setup
+
+### Крок В: Увімкнути 2FA (підставте 6-значний код з Authenticator і збережіть recoveryCodes!)
+POST {{host}}/account/2fa/enable
+Content-Type: application/json
+
+{
+  "code": "662710"
+}
+
+### --- ТЕСТУВАННЯ STATELESS JWT 2FA ---
+
+### 2. Вхід З увімкненим 2FA -> requiresTwoFactor: true та twoFactorToken
+# @name loginWith2fa
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "student@example.com",
+  "password": "Password123!"
+}
+
+### 2.1 Спроба доступу до /api/account/me з twoFactorToken (очікуємо 401!)
+GET {{host}}/api/account/me
+Authorization: Bearer {{loginWith2fa.response.body.twoFactorToken}}
+
+### 3. Підтвердження TOTP на POST /api/auth/login/2fa -> accessToken
+# @name confirmTotp
+POST {{host}}/api/auth/login/2fa
+Content-Type: application/json
+
+{
+  "twoFactorToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhdWQiOiJBc3BOZXQyRmFBdXRoQ2xpZW50IiwiaXNzIjoiQXNwTmV0MkZhQXV0aCIsImV4cCI6MTc5NjMxNTUxNCwic3ViIjoiMTVkYzVlZTktNDIwNC00MmZlLTljZmQtMGNlZDllYzBmNzQ0IiwicHVycG9zZSI6IjJmYV9jaGFsbGVuZ2UiLCJpYXQiOjE3OTYzMTUzMzQsIm5iZiI6MTc5NjMxNTMzNH0.U8dfalZ8Mm6ooe3pzvDu6gHI1xmafgJAdEsAhiqEWI8",
+  "code": "595639",
+  "useRecoveryCode": false
+}
+
+### 3.1 Доступ до /api/account/me з новим accessToken (очікуємо 200 OK)
+GET {{host}}/api/account/me
+Authorization: Bearer {{confirmTotp.response.body.accessToken}}
+
+### 4. Вхід через резервний код (useRecoveryCode: true) -> 200 OK + accessToken
+# Повторіть цей самий запит вдруге з тим самим кодом -> отримаєте 401 Unauthorized
+POST {{host}}/api/auth/login/2fa
+Content-Type: application/json
+
+{
+  "twoFactorToken": "{{loginWith2fa.response.body.twoFactorToken}}",
+  "code": "XXXXX-XXXXX",
+  "useRecoveryCode": true
+}
+
+### 5. Блокування після 5 хибних спроб TOTP (надішліть 5 разів -> 401, на 5-й раз -> 423 Locked)
+POST {{host}}/api/auth/login/2fa
+Content-Type: application/json
+
+{
+  "twoFactorToken": "{{loginWith2fa.response.body.twoFactorToken}}",
+  "code": "000000",
+  "useRecoveryCode": false
+}
