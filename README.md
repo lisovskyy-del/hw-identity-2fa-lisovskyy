@@ -1,0 +1,7 @@
+1. Чому для API без cookie використано CheckPasswordSignInAsync замість PasswordSignInAsync, і навіщо в POST /api/auth/login/2fa вручну викликати AccessFailedAsync та ResetAccessFailedCountAsync?
+
+Метод PasswordSignInAsync у разі увімкненої 2FA створює проміжну cookie (Identity.TwoFactorUserId) для збереження стану між кроками входу, що порушує принцип stateless REST API. Натомість CheckPasswordSignInAsync лише перевіряє пароль і фіксує невдалі спроби входу, не встановлюючи жодних cookie. Оскільки при перевірці TOTP через userManager.VerifyTwoFactorTokenAsync механізм SignInManager не задіюється, лічильник невдалих спроб не оновлюється автоматично — тому ми вручну викликаємо AccessFailedAsync для захисту від брутфорсу TOTP-кодів (до отримання статусу 423 Locked) і ResetAccessFailedCountAsync після успішного входу.
+
+2. Навіщо розділяти twoFactorToken і accessToken через claim "purpose", замість того щоб видавати звичайний короткоживучий JWT уже на першому кроці?
+
+Якщо на першому кроці (лише після перевірки пароля) видати стандартний JWT без обмеження за призначенням, зловмисник, який знає пароль, зможе використати цей токен для прямого виклику захищених ендпоінтів (наприклад, GET /api/account/me), повністю обійшовши другий фактор. Додавання клейму "purpose": "2fa_challenge" та перевірка "purpose": "access" у політиці авторизації гарантує чітке розмежування ролей: проміжний токен придатний лише для завершення перевірки 2FA і відхиляється захищеними ресурсами зі статусом 403 Forbidden.
